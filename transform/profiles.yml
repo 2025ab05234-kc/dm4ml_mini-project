@@ -1,0 +1,8 @@
+# dbt connection profile. The path is relative to the repo root, where pipeline.py runs dbt.
+torqueworks:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: data/warehouse/torqueworks.duckdb
+      threads: 1

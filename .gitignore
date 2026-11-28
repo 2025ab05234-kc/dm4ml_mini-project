@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+data/
+mlflow.db
+mlruns/
+mlartifacts/
+transform/target/
+transform/logs/
+transform/dbt_packages/
+logs/
+*.duckdb
+*.duckdb.wal
+.DS_Store

@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: stg_machines
+    description: One row per machine with typed columns.
+    columns:
+      - name: machine_id
+        tests: [unique, not_null]
+      - name: line
+        tests:
+          - accepted_values:
+              values: ["A", "B", "C", "D"]
+      - name: machine_type
+        tests: [not_null]
+  # TODO: add stg_maintenance_tickets, stg_shift_logs and stg_sensor_readings with their tests

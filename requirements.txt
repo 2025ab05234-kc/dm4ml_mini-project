@@ -1,0 +1,13 @@
+# TorqueWorks mini project - Python 3.11, 3.12 or 3.13
+# Install into a virtual environment:  python -m pip install -r requirements.txt
+# Versions are pinned so that every team and the TAs run exactly the same code.
+pandas==2.3.3
+numpy==2.5.4
+pyarrow==25.0.1
+duckdb==1.4.5
+dbt-core==1.12.6
+dbt-duckdb==1.9.6
+scikit-learn==1.7.2
+mlflow==3.17.2
+PyYAML==6.0.3
+requests==2.34.2

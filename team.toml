@@ -1,0 +1,10 @@
+# Fill this in before you run anything. The team_id seeds your dataset, so use exactly the ID you were given.
+team_id = "MFG-XX"
+inbox = 0          # raise to 1, 2, 3 when each client-inbox announcement is released
+
+[members]          # one role per member; the same names go in the reports and the contribution sheet
+data_engineer = ""
+data_quality_engineer = ""
+analytics_engineer = ""
+dataops_engineer = ""
+ml_engineer = ""

@@ -1,0 +1,30 @@
+# Runs your whole pipeline and the self-check on Windows and Linux after every push.
+# A green tick on both is part of the Final rubric. Set team_id in team.toml before your first push.
+name: pipeline
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python pipeline.py generate
+      - run: python pipeline.py all
+      - run: python pipeline.py check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scorecard-${{ matrix.os }}
+          path: |
+            scorecard.json
+            reports/

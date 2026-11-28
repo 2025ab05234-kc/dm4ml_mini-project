@@ -1,0 +1,26 @@
+# Worked example of a data contract (provided by the course). Write one like it for each other source.
+source: machines
+description: Machine master data for every CNC machine on the TorqueWorks plant floor.
+owner:
+  team: Plant IT (MES team)
+  contact: plant-it@torqueworks.example
+system: plant.sqlite, table `machines`
+delivery: database table, changes detected with updated_at (incremental)
+freshness:
+  expected_update: when a machine is added or its sensors change
+  max_staleness_hours: 24
+schema:
+  - {name: machine_id, type: string, nullable: false, key: true, description: "M001..M0nn"}
+  - {name: line, type: string, nullable: false, allowed: [A, B, C, D]}
+  - {name: machine_type, type: string, nullable: false, allowed: [CNC-Lathe, CNC-Mill, Grinder, Drill]}
+  - {name: model, type: string, nullable: true}
+  - {name: install_date, type: date, nullable: false}
+  - {name: criticality, type: string, nullable: false, allowed: [high, medium, low]}
+  - {name: temp_sensor_model, type: string, nullable: false}
+  - {name: created_at, type: timestamp (UTC, ISO-8601), nullable: false}
+  - {name: updated_at, type: timestamp (UTC, ISO-8601), nullable: false}
+quality_rules:
+  - machine_id is unique and not null
+  - line is one of A, B, C, D
+  - updated_at is never earlier than created_at
+change_policy: Plant IT announces column changes one week ahead in the client inbox.

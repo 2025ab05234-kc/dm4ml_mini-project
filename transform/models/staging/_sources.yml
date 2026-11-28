@@ -1,0 +1,15 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Tables loaded by src/ingest.py. All timestamps are ISO-8601 UTC strings in raw.
+    tables:
+      - name: machines
+        description: Machine master from the plant database (one row per machine, upserted).
+      - name: maintenance_tickets
+        description: Tickets from the maintenance API (one row per ticket, latest version).
+      - name: shift_logs
+        description: Shift production logs, one row per machine per shift, loaded file by file.
+      - name: sensor_readings
+        description: Sensor events as delivered (may contain duplicates, late arrivals and clock drift).
