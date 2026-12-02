@@ -223,15 +223,75 @@ def ingest_sensor_readings(con) -> None:
     Files can arrive with readings from earlier days, and the same event_id can arrive twice: keep both in raw,
     deduplicate in staging.
     """
-    raise NotImplementedError("ingest_sensor_readings")
+    folder = SOURCES / "sensorc_events"
 
+    con.execute("""CREATE TABLE IF NOT EXISTS raw.sensor_readings (
+        event_id VARCHAR,
+        machine_id VARCHAR,
+        sensor_ts VARCHAR,
+        received_ts VARCHAR,
+        vibration_rms VARCHAR,
+        temperature VARCHAR,
+        spindle_load_pct VARCHAR,
+        rpm VARCHAR,
+        _source_file VARCHAR,
+        _ingested_at VARCHAR
+    )""")
+
+    con.execute("""CREATE TABLE IF NOT EXISTS raw._ingested_files (
+        source VARCHAR,
+        source_file VARCHAR,
+        ingested_at VARCHAR,
+        PRIMARY KEY (source, source_file)
+    )""")
+
+    processed = {
+        row[0]
+        for row in con.execute(
+            "SELECT source_file FROM raw._ingested_files WHERE source = ?",
+            ["sensor_readings"],
+        ).fetchall()
+    }
+
+    files = sorted(folder.glob("*.jsonl"))
+    new_events = 0
+    new_files = 0
+
+    for path in files:
+        if path.name in processed:
+            continue
+
+        df = pd.read_json(path, lines=True, dtype=str, convert_dates=False)
+        df["_source_file"] = path.name
+        df["_ingested_at"] = utcnow()
+
+        con.register("incoming_sensor_readings", df)
+        con.execute("""
+            INSERT INTO raw.sensor_readings (
+                event_id, machine_id, sensor_ts, received_ts, vibration_rms,
+                temperature, spindle_load_pct, rpm, _source_file, _ingested_at
+            )
+            SELECT event_id, machine_id, sensor_ts, received_ts, vibration_rms,
+                   temperature, spindle_load_pct, rpm, _source_file, _ingested_at
+            FROM incoming_sensor_readings
+        """)
+        con.unregister("incoming_sensor_readings")
+
+        con.execute(
+            "INSERT INTO raw._ingested_files VALUES (?, ?, ?)",
+            ["sensor_readings", path.name, utcnow()],
+        )
+        new_events += len(df)
+        new_files += 1
+
+    print(f"sensor readings: {new_events} new events from {new_files} files")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest TorqueWorks source data.")
     parser.add_argument(
         "source",
         nargs="?",
-        choices=("all", "machines", "tickets", "shift_logs"),
+        choices=("all", "machines", "tickets", "shift_logs", "sensor_readings"),
         default="all",
     )
     args = parser.parse_args()
@@ -249,6 +309,10 @@ def main() -> None:
         ingest_shift_logs(con)
         count = con.execute("SELECT count(*) FROM raw.shift_logs").fetchone()[0]
         print(f"raw.shift_logs: {count:,} rows")
+    elif args.source == "sensor_readings":
+        ingest_sensor_readings(con)
+        count = con.execute("SELECT count(*) FROM raw.sensor_readings").fetchone()[0]
+        print(f"raw.sensor_readings: {count:,} rows")
     else:
         ingest_machines(con)
         ingest_tickets(con)
