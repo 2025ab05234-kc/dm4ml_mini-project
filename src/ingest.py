@@ -139,7 +139,78 @@ def ingest_shift_logs(con) -> None:
     Hints: remember which files you have already loaded (a small raw._ingested_files table works well),
     keep the file name in a _source_file column, and load columns as text in raw.
     """
-    raise NotImplementedError("ingest_shift_logs")
+    folder = SOURCES / "shift_logs"
+
+    con.execute("""CREATE TABLE IF NOT EXISTS raw.shift_logs (
+        shift_date VARCHAR,
+        shift VARCHAR,
+        machine_id VARCHAR,
+        operator_id VARCHAR,
+        planned_minutes VARCHAR,
+        run_minutes VARCHAR,
+        downtime_minutes VARCHAR,
+        downtime_reason VARCHAR,
+        parts_produced VARCHAR,
+        parts_rejected VARCHAR,
+        repair_order_ref VARCHAR,
+        repair_order_raised_at VARCHAR,
+        _source_file VARCHAR,
+        _ingested_at VARCHAR
+    )""")
+
+    con.execute("""CREATE TABLE IF NOT EXISTS raw._ingested_files (
+        source VARCHAR,
+        source_file VARCHAR,
+        ingested_at VARCHAR,
+        PRIMARY KEY (source, source_file)
+    )""")
+
+    processed = {
+        row[0]
+        for row in con.execute(
+            "SELECT source_file FROM raw._ingested_files WHERE source = ?",
+            ["shift_logs"],
+        ).fetchall()
+    }
+
+    files = sorted([*folder.glob("*.csv"), *folder.glob("*.json")])
+    new_rows = 0
+    new_files = 0
+
+    for path in files:
+        if path.name in processed:
+            continue
+
+        if path.suffix == ".csv":
+            df = pd.read_csv(path, dtype=str)
+        else:
+            df = pd.read_json(path, dtype=str, convert_dates=False)
+
+        df["_source_file"] = path.name
+        df["_ingested_at"] = utcnow()
+        con.register("incoming_shift_logs", df)
+        con.execute("""
+            INSERT INTO raw.shift_logs (
+                shift_date, shift, machine_id, operator_id, planned_minutes,
+                run_minutes, downtime_minutes, downtime_reason, parts_produced,
+                parts_rejected, repair_order_ref, repair_order_raised_at,
+                _source_file, _ingested_at
+            )
+            SELECT shift_date, shift, machine_id, operator_id, planned_minutes,
+                    run_minutes, downtime_minutes, downtime_reason, parts_produced,
+                    parts_rejected, repair_order_ref, repair_order_raised_at,
+                    _source_file, _ingested_at
+            FROM incoming_shift_logs
+        """)
+        con.unregister("incoming_shift_logs")
+
+        con.execute(
+            "INSERT INTO raw._ingested_files VALUES (?, ?, ?)",
+            ["shift_logs", path.name, utcnow()],
+        )
+        new_rows += len(df)
+        new_files += 1
+    print(f"shift logs: {new_rows} new rows from {new_files} files")
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -160,7 +231,7 @@ def main() -> None:
     parser.add_argument(
         "source",
         nargs="?",
-        choices=("all", "machines", "tickets"),
+        choices=("all", "machines", "tickets", "shift_logs"),
         default="all",
     )
     args = parser.parse_args()
@@ -174,6 +245,10 @@ def main() -> None:
         print(f"raw.maintenance_tickets: {count:,} rows")
     elif args.source == "machines":
         ingest_machines(con)
+    elif args.source == "shift_logs":
+        ingest_shift_logs(con)
+        count = con.execute("SELECT count(*) FROM raw.shift_logs").fetchone()[0]
+        print(f"raw.shift_logs: {count:,} rows")
     else:
         ingest_machines(con)
         ingest_tickets(con)
