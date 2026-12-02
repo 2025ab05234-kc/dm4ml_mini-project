@@ -11,9 +11,12 @@ Run with:  python pipeline.py ingest
 """
 from __future__ import annotations
 
+import argparse
 import sqlite3
+import time
 
 import pandas as pd
+import requests
 
 from src.common import API_URL, ROOT, SOURCES, connect, utcnow  # noqa: F401  (API_URL and ROOT are for you)
 
@@ -69,8 +72,63 @@ def ingest_tickets(con) -> None:
       * the API sometimes answers HTTP 503: retry with a short back-off
       * a ticket can change (open -> in_progress -> closed): upsert on ticket_id
     """
-    raise NotImplementedError("ingest_tickets")
+    since = get_watermark(con, "tickets") or "1900-01-01T00:00:00Z"
+    page = 1
+    page_size = 200
+    records = []
 
+    while True:
+        params = {
+            "updated_since": since,
+            "page": page,
+            "page_size": page_size,
+        }
+        for attempt in range(5):
+            response = requests.get(f"{API_URL}/tickets", params=params, timeout=30)
+            if response.status_code != 503:
+                response.raise_for_status()
+                break
+            if attempt == 4:
+                response.raise_for_status()
+            time.sleep(0.5 * (2 ** attempt))
+
+        payload = response.json()
+        records.extend(payload["data"])
+        next_page = payload["next_page"]
+        if next_page is None:
+            break
+        page = next_page
+
+    con.execute("""CREATE TABLE IF NOT EXISTS raw.maintenance_tickets (
+        ticket_id VARCHAR PRIMARY KEY,
+        machine_id VARCHAR,
+        ticket_type VARCHAR,
+        reported_at VARCHAR,
+        failure_at VARCHAR,
+        status VARCHAR,
+        closed_at VARCHAR,
+        technician VARCHAR,
+        notes VARCHAR,
+        updated_at VARCHAR,
+        _ingested_at VARCHAR
+    )""")
+
+    if records:
+        df = pd.DataFrame.from_records(records)
+        df["_ingested_at"] = utcnow()
+        con.register("incoming_tickets", df)
+        con.execute("""
+            INSERT OR REPLACE INTO raw.maintenance_tickets (
+                ticket_id, machine_id, ticket_type, reported_at, failure_at,
+                status, closed_at, technician, notes, updated_at, _ingested_at
+            )
+            SELECT ticket_id, machine_id, ticket_type, reported_at, failure_at,
+                    status, closed_at, technician, notes, updated_at, _ingested_at
+            FROM incoming_tickets
+        """)
+        con.unregister("incoming_tickets")
+        set_watermark(con, "tickets", df["updated_at"].max())
+    print(f"tickets: {len(records)} new or changed rows")
 
 # ----------------------------------------------------------------------------------------------------------------
 # 3. Shift logs (one file per day)  -  TODO
@@ -98,14 +156,38 @@ def ingest_sensor_readings(con) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Ingest TorqueWorks source data.")
+    parser.add_argument(
+        "source",
+        nargs="?",
+        choices=("all", "machines", "tickets"),
+        default="all",
+    )
+    args = parser.parse_args()
+
     con = connect()
     ensure_schema(con)
-    ingest_machines(con)
-    ingest_tickets(con)
-    ingest_shift_logs(con)
-    ingest_sensor_readings(con)
-    for t in ["raw.machines", "raw.maintenance_tickets", "raw.shift_logs", "raw.sensor_readings"]:
-        print(f"  {t:28s} {con.execute(f'SELECT count(*) FROM {t}').fetchone()[0]:>9,} rows")
+
+    if args.source == "tickets":
+        ingest_tickets(con)
+        count = con.execute("SELECT count(*) FROM raw.maintenance_tickets").fetchone()[0]
+        print(f"raw.maintenance_tickets: {count:,} rows")
+    elif args.source == "machines":
+        ingest_machines(con)
+    else:
+        ingest_machines(con)
+        ingest_tickets(con)
+        ingest_shift_logs(con)
+        ingest_sensor_readings(con)
+        for table in [
+            "raw.machines",
+            "raw.maintenance_tickets",
+            "raw.shift_logs",
+            "raw.sensor_readings",
+        ]:
+            count = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            print(f"  {table:28s} {count:>9,} rows")
+
     con.close()
 
 
