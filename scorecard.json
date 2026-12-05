@@ -1,0 +1,89 @@
+{
+  "team": "44",
+  "checked_at": "2026-12-05T15:22:50Z",
+  "python": "3.12.16",
+  "platform": "darwin",
+  "passed": 5,
+  "failed": 7,
+  "skipped": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "check": "Sources generated for this team",
+      "status": "pass",
+      "detail": "team 44, data until 2026-06-30, inbox events 0"
+    },
+    {
+      "id": "C2",
+      "check": "All four sources loaded",
+      "status": "pass",
+      "detail": "raw.machines=44, raw.maintenance_tickets=769, raw.shift_logs=22,768, raw.sensor_readings=359,475"
+    },
+    {
+      "id": "C3",
+      "check": "Re-running ingest adds no rows",
+      "status": "pass",
+      "detail": "row counts unchanged after a second run"
+    },
+    {
+      "id": "C4",
+      "check": "A data contract per source",
+      "status": "pass",
+      "detail": "4 contracts"
+    },
+    {
+      "id": "C5",
+      "check": "Validation passes on your sources",
+      "status": "pass",
+      "detail": "37 rules, 2 warnings, exit code 0"
+    },
+    {
+      "id": "C6",
+      "check": "Hidden bad batch rejected",
+      "status": "skip",
+      "detail": "data/bad_batch not released yet"
+    },
+    {
+      "id": "C7",
+      "check": "Transformation tests pass",
+      "status": "fail",
+      "detail": "no dbt results yet - run `pipeline.py transform`"
+    },
+    {
+      "id": "C8",
+      "check": "Training set has the required columns",
+      "status": "fail",
+      "detail": "features.training_set not found - run `pipeline.py features`"
+    },
+    {
+      "id": "C9",
+      "check": "No feature from the future",
+      "status": "fail",
+      "detail": "features.training_set not found - run `pipeline.py features`"
+    },
+    {
+      "id": "C10",
+      "check": "Labels match the recorded breakdowns",
+      "status": "fail",
+      "detail": "features.training_set not found - run `pipeline.py features`"
+    },
+    {
+      "id": "C11",
+      "check": "Leakage screen (no single feature is too good)",
+      "status": "fail",
+      "detail": "features.training_set not found - run `pipeline.py features`"
+    },
+    {
+      "id": "C12",
+      "check": "At least 3 tracked runs with lineage tags",
+      "status": "fail",
+      "detail": "no runs in 'torqueworks-failure'"
+    },
+    {
+      "id": "C13",
+      "check": "Champion model set by alias",
+      "status": "fail",
+      "detail": "MlflowException: Registered Model with name=torqueworks-failure-model not found"
+    }
+  ]
+}
