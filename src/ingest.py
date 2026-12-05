@@ -223,7 +223,7 @@ def ingest_sensor_readings(con) -> None:
     Files can arrive with readings from earlier days, and the same event_id can arrive twice: keep both in raw,
     deduplicate in staging.
     """
-    folder = SOURCES / "sensorc_events"
+    folder = SOURCES / "sensor_events"
 
     con.execute("""CREATE TABLE IF NOT EXISTS raw.sensor_readings (
         event_id VARCHAR,
