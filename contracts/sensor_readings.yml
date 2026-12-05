@@ -1,0 +1,26 @@
+source: sensor_readings
+description: Time-stamped condition readings from TorqueWorks machine sensors.
+owner: Condition Monitoring / Sensor Gateway team
+system: data/sources/sensor_events/
+delivery: JSON Lines files grouped by received date; readings arrive approximately every 30 minutes while machines operate.
+freshness:
+  expected_update: Approximately every 30 minutes while a machine is operating; late arrivals can take up to 3 days.
+  max_staleness_hours: 72
+schema:
+  - {name: event_id, type: string, nullable: false}
+  - {name: machine_id, type: string, nullable: false}
+  - {name: sensor_ts, type: timestamp (UTC, ISO-8601), nullable: false}
+  - {name: received_ts, type: timestamp (UTC, ISO-8601), nullable: false}
+  - {name: vibration_rms, type: float, nullable: false}
+  - {name: temperature, type: float, nullable: false}
+  - {name: spindle_load_pct, type: float, nullable: false}
+  - {name: rpm, type: integer, nullable: false}
+quality_rules:
+  - machine_id refers to a known machine
+  - vibration_rms and rpm are non-negative
+  - spindle_load_pct is between 0 and 100
+  - duplicate event_id deliveries are expected; retain them in raw and deduplicate downstream
+  - sensor_ts and received_ts are valid UTC timestamps; late arrival and known Line D clock drift must be considered
+  - Line C temperature units change after the mid-March sensor replacement; normalize units downstream before comparing or aggregating
+  - missing readings while a machine is down are expected and are not, by themselves, a data-quality failure
+change_policy: Client inbox 3 can redeliver earlier sensor readings; ingest the new file and rebuild downstream models that depend on those readings.

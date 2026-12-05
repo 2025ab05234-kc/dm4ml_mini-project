@@ -1,0 +1,303 @@
+{
+  "dataset": "sources",
+  "checked_at": "2026-12-05T14:46:21Z",
+  "passed": true,
+  "rules": [
+    {
+      "id": "T_ID",
+      "table": "tickets",
+      "description": "ticket_id is present and unique",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "T_MACHINE",
+      "table": "tickets",
+      "description": "machine_id is present and in the machine master",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "T_TYPE",
+      "table": "tickets",
+      "description": "ticket_type uses an allowed value",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "T_STATUS",
+      "table": "tickets",
+      "description": "status is open, in_progress, or closed",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "T_REPORTED_TS",
+      "table": "tickets",
+      "description": "reported_at is a valid timestamp",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "T_UPDATED_TS",
+      "table": "tickets",
+      "description": "updated_at is a valid timestamp",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "T_UPDATE_ORDER",
+      "table": "tickets",
+      "description": "updated_at is not earlier than reported_at",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "T_FAILURE_TS",
+      "table": "tickets",
+      "description": "breakdown tickets have a valid failure_at timestamp",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S2",
+      "table": "sensor",
+      "description": "machine_id is present and in the machine master",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S1",
+      "table": "sensor",
+      "description": "event_id is present",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S3",
+      "table": "sensor",
+      "description": "duplicate event_id deliveries are retained in raw and should be deduplicated downstream",
+      "severity": "warn",
+      "failing_rows": 10610,
+      "status": "warn"
+    },
+    {
+      "id": "S_SENSOR_TS",
+      "table": "sensor",
+      "description": "sensor_ts is a parseable timestamp",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_RECEIVED_TS",
+      "table": "sensor",
+      "description": "received_ts is a parseable timestamp",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_VIBRATION_RMS_NUMERIC",
+      "table": "sensor",
+      "description": "vibration_rms is numeric",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_TEMPERATURE_NUMERIC",
+      "table": "sensor",
+      "description": "temperature is numeric",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_SPINDLE_LOAD_PCT_NUMERIC",
+      "table": "sensor",
+      "description": "spindle_load_pct is numeric",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_RPM_NUMERIC",
+      "table": "sensor",
+      "description": "rpm is numeric",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_VIBRATION_RANGE",
+      "table": "sensor",
+      "description": "vibration_rms is non-negative",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_TEMPERATURE_RANGE",
+      "table": "sensor",
+      "description": "temperature is non-negative",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_LOAD_RANGE",
+      "table": "sensor",
+      "description": "spindle_load_pct is between 0 and 100",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_RPM_RANGE",
+      "table": "sensor",
+      "description": "rpm is non-negative",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "S_LATE",
+      "table": "sensor",
+      "description": "readings arriving more than 72 hours after sensor_ts need investigation",
+      "severity": "warn",
+      "failing_rows": 2,
+      "status": "warn"
+    },
+    {
+      "id": "S_LINE_C_TEMP_UNIT",
+      "table": "sensor",
+      "description": "replaced Line C sensors use Celsius before cutover and Fahrenheit after",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_MACHINE",
+      "table": "shift",
+      "description": "machine_id is present and in the machine master",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_SHIFT",
+      "table": "shift",
+      "description": "shift is A, B, or C",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_DATE",
+      "table": "shift",
+      "description": "shift_date is a parseable date",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_DUPLICATE",
+      "table": "shift",
+      "description": "machine_id, shift_date, and shift uniquely identify a row",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_PLANNED_MINUTES",
+      "table": "shift",
+      "description": "planned_minutes is present, numeric, and non-negative",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_RUN_MINUTES",
+      "table": "shift",
+      "description": "run_minutes is present, numeric, and non-negative",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_PARTS_PRODUCED",
+      "table": "shift",
+      "description": "parts_produced is present, numeric, and non-negative",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_PARTS_REJECTED",
+      "table": "shift",
+      "description": "parts_rejected is present, numeric, and non-negative",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_DOWNTIME",
+      "table": "shift",
+      "description": "downtime_minutes is blank or a non-negative number",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_REJECTS",
+      "table": "shift",
+      "description": "parts_rejected does not exceed parts_produced",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_MINUTES",
+      "table": "shift",
+      "description": "run_minutes plus present downtime_minutes equals planned_minutes",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_OPERATOR",
+      "table": "shift",
+      "description": "operator_id is present",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_DOWNTIME_REASON",
+      "table": "shift",
+      "description": "downtime_reason uses an allowed value",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    },
+    {
+      "id": "H_REPAIR_TS",
+      "table": "shift",
+      "description": "repair_order_raised_at is blank or a valid timestamp",
+      "severity": "error",
+      "failing_rows": 0,
+      "status": "pass"
+    }
+  ]
+}

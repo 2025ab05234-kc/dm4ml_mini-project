@@ -1,0 +1,26 @@
+source: maintenance_tickets
+description: Maintenance events and status updates from the TorqueWorks maintenance API.
+owner: Plant Maintenance / CMMS team
+system: Mock REST API at http://127.0.0.1:8765/tickets
+delivery: Paginated REST API incremental updates use updated_at as the watermark.
+freshness:
+  expected_update: When a ticket is created or its status changes.
+  max_staleness_hours: 24 #matching the machines example
+schema:
+  - {name: ticket_id, type: string, nullable: false, key: true}
+  - {name: machine_id, type: string, nullable: false}
+  - {name: ticket_type, type: string, nullable: false, allowed: [breakdown, preventive, sensor_replacement, inspection]}
+  - {name: reported_at, type: timestamp (UTC, ISO-8601), nullable: false}
+  - {name: failure_at, type: timestamp (UTC, ISO-8601), nullable: true}
+  - {name: status, type: string, nullable: false, allowed: [open, in_progress, closed]}
+  - {name: closed_at, type: timestamp (UTC, ISO-8601), nullable: true}
+  - {name: technician, type: string, nullable: true}
+  - {name: notes, type: string, nullable: true}
+  - {name: updated_at, type: timestamp (UTC, ISO-8601), nullable: false}
+quality_rules:
+  - ticket_id is unique and not null
+  - machine_id refers to a known machine
+  - ticket_type and status use the allowed values
+  - breakdown tickets have failure_at; non-breakdown tickets may have null failure_at
+  - updated_at is not earlier than reported_at
+change_policy: Client inbox 2 changes machine_id to asset_id and reported_at to reported_ts, handle that announced version change explicitly.

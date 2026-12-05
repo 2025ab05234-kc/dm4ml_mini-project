@@ -1,0 +1,30 @@
+source: shift_logs
+description: Daily machine production and downtime records from the TorqueWorks MES.
+owner: Production / MES team
+system: data/sources/shift_logs/
+delivery: One file per production date; CSV initially, JSON records after client inbox 1.
+freshness:
+  expected_update: After each production shift is completed.
+  max_staleness_hours: 24 #matching the machines example
+schema:
+  - {name: shift_date, type: date, nullable: false}
+  - {name: shift, type: string, nullable: false, allowed: [A, B, C]}
+  - {name: machine_id, type: string, nullable: false}
+  - {name: operator_id, type: string, nullable: false}
+  - {name: planned_minutes, type: integer, nullable: false}
+  - {name: run_minutes, type: integer, nullable: false}
+  - {name: downtime_minutes, type: integer, nullable: true}
+  - {name: downtime_reason, type: string, nullable: false, allowed: [none, planned_maintenance, breakdown, material_shortage]}
+  - {name: parts_produced, type: integer, nullable: false}
+  - {name: parts_rejected, type: integer, nullable: false}
+  - {name: repair_order_ref, type: string, nullable: true}
+  - {name: repair_order_raised_at, type: timestamp (UTC, ISO-8601), nullable: true}
+quality_rules:
+  - machine_id refers to a known machine
+  - machine_id, shift_date, and shift uniquely identify a shift row
+  - shift is A, B, or C
+  - parts_rejected is not greater than parts_produced
+  - when downtime_minutes is present, run_minutes plus downtime_minutes equals planned_minutes
+  - blank downtime_minutes is allowed and must not be silently converted to zero
+  - repair_order_raised_at, when present, is a valid UTC timestamp
+change_policy: From client inbox 1, files for dates on or after 2026-05-01 may be JSON instead of CSV.
