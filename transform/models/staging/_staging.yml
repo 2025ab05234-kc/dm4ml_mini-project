@@ -12,4 +12,92 @@ models:
               values: ["A", "B", "C", "D"]
       - name: machine_type
         tests: [not_null]
-  # TODO: add stg_maintenance_tickets, stg_shift_logs and stg_sensor_readings with their tests
+
+  - name: stg_maintenance_tickets
+    description: One row per ticket with typed timestamps.
+    columns:
+      - name: ticket_id
+        tests: [unique, not_null]
+      - name: machine_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_machines')
+                field: machine_id
+      - name: ticket_type
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["breakdown", "preventive", "sensor_replacement", "inspection"]
+      - name: reported_at
+        tests: [not_null]
+      - name: status
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["open", "in_progress", "closed"]
+      - name: updated_at
+        tests: [not_null]
+
+  - name: stg_shift_logs
+    description: One row per machine, date, and shift with typed production values.
+    columns:
+      - name: shift_date
+        tests: [not_null]
+      - name: shift
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["A", "B", "C"]
+      - name: machine_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_machines')
+                field: machine_id
+      - name: operator_id
+        tests: [not_null]
+      - name: planned_minutes
+        tests: [not_null]
+      - name: run_minutes
+        tests: [not_null]
+      - name: downtime_reason
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["none", "planned_maintenance", "breakdown", "material_shortage"]
+      - name: parts_produced
+        tests: [not_null]
+      - name: parts_rejected
+        tests: [not_null]
+
+  - name: stg_sensor_readings
+    description: One row per sensor event, with typed timestamps and temperature normalized to Celsius.
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: machine_id
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_machines')
+                field: machine_id
+      - name: sensor_ts
+        tests: [not_null]
+      - name: received_ts
+        tests: [not_null]
+      - name: vibration_rms
+        tests: [not_null]
+      - name: temperature
+        tests: [not_null]
+      - name: spindle_load_pct
+        tests: [not_null]
+      - name: rpm
+        tests: [not_null]
