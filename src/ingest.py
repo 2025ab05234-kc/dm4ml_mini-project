@@ -59,7 +59,7 @@ def ingest_machines(con) -> None:
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# 2. Maintenance tickets (REST API)  -  TODO
+# 2. Maintenance tickets (REST API)
 # ----------------------------------------------------------------------------------------------------------------
 def ingest_tickets(con) -> None:
     """Load tickets from GET {API_URL}/tickets into raw.maintenance_tickets (one row per ticket_id).
@@ -76,6 +76,7 @@ def ingest_tickets(con) -> None:
     page = 1
     page_size = 200
     records = []
+    api_version = None
 
     while True:
         params = {
@@ -93,7 +94,42 @@ def ingest_tickets(con) -> None:
             time.sleep(0.5 * (2 ** attempt))
 
         payload = response.json()
-        records.extend(payload["data"])
+        page_api_version = payload.get("api_version")
+        if page_api_version not in (1, 2):
+            raise ValueError(f"Unsupported maintenance API version: {page_api_version!r}")
+        if api_version is None:
+            api_version = page_api_version
+        elif page_api_version != api_version:
+            raise ValueError("Maintenance API version changed during pagination")
+
+        page_records = payload.get("data")
+        if not isinstance(page_records, list):
+            raise ValueError("Maintenance API response must contain a data list")
+        renamed_fields = (
+            {"asset_id": "machine_id", "reported_ts": "reported_at"}
+            if api_version == 2
+            else {}
+        )
+        required_fields = {
+            "ticket_id", "machine_id", "ticket_type", "reported_at",
+            "failure_at", "status", "closed_at", "technician", "notes",
+            "updated_at",
+        }
+        for record in page_records:
+            normalized = dict(record)
+            for source_field, target_field in renamed_fields.items():
+                if source_field not in normalized:
+                    raise ValueError(
+                        f"Maintenance API v2 ticket is missing {source_field!r}"
+                    )
+                normalized[target_field] = normalized.pop(source_field)
+            missing_fields = required_fields - normalized.keys()
+            if missing_fields:
+                raise ValueError(
+                    "Maintenance API ticket is missing required fields: "
+                    + ", ".join(sorted(missing_fields))
+                )
+            records.append(normalized)
         next_page = payload["next_page"]
         if next_page is None:
             break
@@ -131,7 +167,7 @@ def ingest_tickets(con) -> None:
     print(f"tickets: {len(records)} new or changed rows")
 
 # ----------------------------------------------------------------------------------------------------------------
-# 3. Shift logs (one file per day)  -  TODO
+# 3. Shift logs (one file per day)
 # ----------------------------------------------------------------------------------------------------------------
 def ingest_shift_logs(con) -> None:
     """Load data/sources/shift_logs/* into raw.shift_logs.
@@ -189,32 +225,48 @@ def ingest_shift_logs(con) -> None:
         df["_source_file"] = path.name
         df["_ingested_at"] = utcnow()
         con.register("incoming_shift_logs", df)
-        con.execute("""
-            INSERT INTO raw.shift_logs (
-                shift_date, shift, machine_id, operator_id, planned_minutes,
-                run_minutes, downtime_minutes, downtime_reason, parts_produced,
-                parts_rejected, repair_order_ref, repair_order_raised_at,
-                _source_file, _ingested_at
-            )
-            SELECT shift_date, shift, machine_id, operator_id, planned_minutes,
+        con.execute("BEGIN TRANSACTION")
+        try:
+            # Replace prior rows for this date when the source changes file format.
+            con.execute("""
+                DELETE FROM raw.shift_logs
+                WHERE shift_date IN (
+                    SELECT DISTINCT shift_date
+                    FROM incoming_shift_logs
+                    WHERE shift_date IS NOT NULL
+                )
+            """)
+            con.execute("""
+                INSERT INTO raw.shift_logs (
+                    shift_date, shift, machine_id, operator_id, planned_minutes,
                     run_minutes, downtime_minutes, downtime_reason, parts_produced,
                     parts_rejected, repair_order_ref, repair_order_raised_at,
                     _source_file, _ingested_at
-            FROM incoming_shift_logs
-        """)
-        con.unregister("incoming_shift_logs")
+                )
+                SELECT shift_date, shift, machine_id, operator_id, planned_minutes,
+                       run_minutes, downtime_minutes, downtime_reason, parts_produced,
+                       parts_rejected, repair_order_ref, repair_order_raised_at,
+                       _source_file, _ingested_at
+                FROM incoming_shift_logs
+            """)
+            con.execute(
+                "INSERT INTO raw._ingested_files VALUES (?, ?, ?)",
+                ["shift_logs", path.name, utcnow()],
+            )
+            con.execute("COMMIT")
+        except Exception:
+            con.execute("ROLLBACK")
+            raise
+        finally:
+            con.unregister("incoming_shift_logs")
 
-        con.execute(
-            "INSERT INTO raw._ingested_files VALUES (?, ?, ?)",
-            ["shift_logs", path.name, utcnow()],
-        )
         new_rows += len(df)
         new_files += 1
     print(f"shift logs: {new_rows} new rows from {new_files} files")
 
 
 # ----------------------------------------------------------------------------------------------------------------
-# 4. Sensor readings (JSON lines, grouped by arrival date)  -  TODO
+# 4. Sensor readings (JSON lines, grouped by arrival date)
 # ----------------------------------------------------------------------------------------------------------------
 def ingest_sensor_readings(con) -> None:
     """Load data/sources/sensor_events/*.jsonl into raw.sensor_readings.
