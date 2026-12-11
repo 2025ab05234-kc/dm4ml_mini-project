@@ -16,6 +16,7 @@ Report format:
 Start with the example rule below, then add at least one rule per twist in the brief and per contract rule.
 Decide carefully what is an error (stop the pipeline) and what is a warning (fix it downstream).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -30,338 +31,379 @@ from src.common import REPORTS, connect, utcnow
 
 def load_batch(folder: Path) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Read a batch folder as TEXT so that type problems stay visible."""
-    shift_dir = folder / "shift_logs"
-    shift_files = sorted([*shift_dir.glob("*.csv"), *shift_dir.glob("*.json")])
-    shift_frames = []
-
-    for path in shift_files:
-        if path.suffix == ".csv":
-            shift_frames.append(pd.read_csv(path, dtype=str))
-        else:
-            shift_frames.append(
-                pd.read_json(path, dtype=str, convert_dates=False)
-            )
-
-    shift = (
-        pd.concat(shift_frames, ignore_index=True)
-        if shift_frames
-        else pd.DataFrame()
+    shift_files = sorted(
+        [
+            *(folder / "shift_logs").glob("*.csv"),
+            *(folder / "shift_logs").glob("*.json"),
+        ]
     )
-
-    sensor_dir = folder / "sensor_events"
-    sensor_files = sorted(sensor_dir.glob("*.jsonl"))
-    sensor_frames = [
-        pd.read_json(path, lines=True, dtype=str, convert_dates=False)
-        for path in sensor_files
+    shift = [
+        pd.read_csv(f, dtype=str)
+        if f.suffix == ".csv"
+        else pd.read_json(f, dtype=str, convert_dates=False)
+        for f in shift_files
     ]
-    sensor = (
-        pd.concat(sensor_frames, ignore_index=True)
-        if sensor_frames
-        else pd.DataFrame()
+    sensor = [
+        pd.read_json(f, lines=True, dtype=str, convert_dates=False)
+        for f in sorted((folder / "sensor_events").glob("*.jsonl"))
+    ]
+    return (
+        pd.concat(shift, ignore_index=True) if shift else pd.DataFrame(),
+        pd.concat(sensor, ignore_index=True) if sensor else pd.DataFrame(),
     )
 
-    return shift, sensor
 
-def load_raw(con) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    shift = con.execute("SELECT * FROM raw.shift_logs").df()
-    sensor = con.execute("SELECT * FROM raw.sensor_readings").df()
-    tickets = con.execute("SELECT * FROM raw.maintenance_tickets").df()
-    return shift, sensor, tickets
+def load_raw(
+    con,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    return (
+        con.execute("SELECT * FROM raw.shift_logs").df(),
+        con.execute("SELECT * FROM raw.sensor_readings").df(),
+        con.execute("SELECT * FROM raw.maintenance_tickets").df(),
+        con.execute("SELECT * FROM raw.machines").df(),
+    )
+
 
 def run_rules(
     shift: pd.DataFrame,
     sensor: pd.DataFrame,
-    tickets: pd.DataFrame,
     known_machines: set[str],
-    replaced_line_c_machines: set[str],
+    tickets: pd.DataFrame,
+    machines: pd.DataFrame,
 ) -> list[dict]:
     rules: list[dict] = []
+    utc_re = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)$"
 
-    def column(frame: pd.DataFrame, name: str) -> pd.Series:
-        if name in frame.columns:
-            return frame[name]
-        return pd.Series(pd.NA, index=frame.index, dtype="string")
-
-    def rule(rid: str, table: str, description: str, failing_mask: pd.Series,
-             severity: str = "error") -> None:
-        count = int(failing_mask.fillna(False).sum())
-        status = "pass" if count == 0 else ("fail" if severity == "error" else "warn")
-        rules.append({
-            "id": rid,
-            "table": table,
-            "description": description,
-            "severity": severity,
-            "failing_rows": count,
-            "status": status,
-        })
-
-    if not tickets.empty:
-        ticket_id = column(tickets, "ticket_id")
-        rule(
-            "T_ID",
-            "tickets",
-            "ticket_id is present and unique",
-            ticket_id.isna() | ticket_id.duplicated(keep=False),
+    def is_valid_utc(series: pd.Series) -> pd.Series:
+        text = series.astype("string").str.strip()
+        return (
+            text.str.match(utc_re, na=False)
+            & pd.to_datetime(text, utc=True, errors="coerce").notna()
         )
 
-        ticket_machine = column(tickets, "machine_id")
-        rule(
-            "T_MACHINE",
-            "tickets",
-            "machine_id is present and in the machine master",
-            ticket_machine.isna() | ~ticket_machine.isin(known_machines),
+    def rule(rid, table, description, failing_mask, severity="error"):
+        n = int(failing_mask.fillna(False).sum())
+        rules.append(
+            {
+                "id": rid,
+                "table": table,
+                "description": description,
+                "severity": severity,
+                "failing_rows": n,
+                "status": "pass"
+                if n == 0
+                else ("fail" if severity == "error" else "warn"),
+            }
         )
 
-        ticket_type = column(tickets, "ticket_type")
+    if len(sensor):
+        # event_id present (error)
         rule(
-            "T_TYPE",
-            "tickets",
-            "ticket_type uses an allowed value",
-            ~ticket_type.isin(
-                ["breakdown", "preventive", "sensor_replacement", "inspection"]
-            ),
-        )
-
-        status = column(tickets, "status")
-        rule(
-            "T_STATUS",
-            "tickets",
-            "status is open, in_progress, or closed",
-            ~status.isin(["open", "in_progress", "closed"]),
-        )
-
-        reported_text = column(tickets, "reported_at")
-        updated_text = column(tickets, "updated_at")
-        reported_at = pd.to_datetime(reported_text, utc=True, errors="coerce")
-        updated_at = pd.to_datetime(updated_text, utc=True, errors="coerce")
-
-        rule("T_REPORTED_TS", "tickets", "reported_at is a valid timestamp", reported_at.isna())
-        rule("T_UPDATED_TS", "tickets", "updated_at is a valid timestamp", updated_at.isna())
-        rule(
-            "T_UPDATE_ORDER",
-            "tickets",
-            "updated_at is not earlier than reported_at",
-            updated_at < reported_at,
-        )
-
-        failure_text = column(tickets, "failure_at")
-        failure_present = failure_text.notna() & failure_text.astype("string").str.strip().ne("")
-        failure_at = pd.to_datetime(failure_text, utc=True, errors="coerce")
-
-        rule(
-            "T_FAILURE_TS",
-            "tickets",
-            "breakdown tickets have a valid failure_at timestamp",
-            (ticket_type == "breakdown") & failure_at.isna(),
-        )
-
-    if not sensor.empty:
-        sensor_machine = column(sensor, "machine_id")
-        rule(
-            "S2",
-            "sensor",
-            "machine_id is present and in the machine master",
-            sensor_machine.isna() | ~sensor_machine.isin(known_machines),
-        )
-
-        event_id = column(sensor, "event_id")
-        event_id_missing = (
-            event_id.isna()
-            | event_id.astype("string").str.strip().eq("")
-        )
-        rule(
-            "S1",
+            "sensor_event_id",
             "sensor",
             "event_id is present",
-            event_id_missing,
+            sensor["event_id"].isna()
+            | (sensor["event_id"].astype(str).str.strip() == ""),
         )
 
-        duplicate_event = event_id.notna() & event_id.duplicated(keep=False)
+        # every reading must name a known machine (error)
         rule(
-            "S3",
+            "sensor_machine_id",
             "sensor",
-            "duplicate event_id deliveries are retained in raw and should be deduplicated downstream",
-            duplicate_event,
+            "machine_id is present and in the machine master",
+            sensor["machine_id"].isna() | ~sensor["machine_id"].isin(known_machines),
+        )
+
+        # duplicate event_id (warn - gateway replays events; dbt deduplicates)
+        rule(
+            "sensor_duplicate_event",
+            "sensor",
+            "duplicate event_id deliveries",
+            sensor["event_id"].notna() & sensor["event_id"].duplicated(keep=False),
             severity="warn",
         )
 
-        for field in ("sensor_ts", "received_ts"):
-            parsed = pd.to_datetime(column(sensor, field), utc=True, errors="coerce")
+        # strict UTC timestamp format (error - catches IST +05:30 or missing Z in bad batch)
+        for col_name in ("sensor_ts", "received_ts"):
             rule(
-                f"S_{field.upper()}",
+                f"sensor_{col_name}_utc",
                 "sensor",
-                f"{field} is a parseable timestamp",
-                parsed.isna(),
+                f"{col_name} is valid UTC ISO-8601",
+                ~is_valid_utc(sensor[col_name]),
             )
 
-        numeric = {}
-        for field in ("vibration_rms", "temperature", "spindle_load_pct", "rpm"):
-            numeric[field] = pd.to_numeric(column(sensor, field), errors="coerce")
-            rule(
-                f"S_{field.upper()}_NUMERIC",
-                "sensor",
-                f"{field} is numeric",
-                numeric[field].isna(),
-            )
+        # numeric types & valid ranges (error)
+        vib = pd.to_numeric(sensor["vibration_rms"], errors="coerce")
+        temp = pd.to_numeric(sensor["temperature"], errors="coerce")
+        load = pd.to_numeric(sensor["spindle_load_pct"], errors="coerce")
+        rpm = pd.to_numeric(sensor["rpm"], errors="coerce")
 
         rule(
-            "S_VIBRATION_RANGE",
+            "sensor_vibration",
             "sensor",
-            "vibration_rms is non-negative",
-            numeric["vibration_rms"] < 0,
+            "vibration_rms is numeric and >= 0",
+            vib.isna() | (vib < 0),
         )
         rule(
-            "S_TEMPERATURE_RANGE",
+            "sensor_temperature",
             "sensor",
-            "temperature is non-negative",
-            numeric["temperature"] < 0,
+            "temperature is numeric and >= 0",
+            temp.isna() | (temp < 0),
         )
         rule(
-            "S_LOAD_RANGE",
+            "sensor_spindle_load",
             "sensor",
-            "spindle_load_pct is between 0 and 100",
-            ~numeric["spindle_load_pct"].between(0, 100),
+            "spindle_load_pct is numeric and in [0, 100]",
+            load.isna() | ~load.between(0, 100),
         )
         rule(
-            "S_RPM_RANGE",
+            "sensor_rpm",
             "sensor",
-            "rpm is non-negative",
-            numeric["rpm"] < 0,
+            "rpm is numeric and >= 0",
+            rpm.isna() | (rpm < 0),
         )
 
-        sensor_ts = pd.to_datetime(column(sensor, "sensor_ts"), utc=True, errors="coerce")
-        received_ts = pd.to_datetime(column(sensor, "received_ts"), utc=True, errors="coerce")
-        late_by = received_ts - sensor_ts
+        # late arrivals & Line D clock drift (warn - expected operational issues)
+        sensor_ts = pd.to_datetime(sensor["sensor_ts"], utc=True, errors="coerce")
+        received_ts = pd.to_datetime(sensor["received_ts"], utc=True, errors="coerce")
+        lag_hours = (received_ts - sensor_ts).dt.total_seconds() / 3600
+
         rule(
-            "S_LATE",
+            "sensor_late_arrival",
             "sensor",
-            "readings arriving more than 72 hours after sensor_ts need investigation",
-            late_by.dt.total_seconds() > 72 * 60 * 60,
+            "reading arrived more than 72h late",
+            lag_hours > 72,
+            severity="warn",
+        )
+        rule(
+            "sensor_clock_drift",
+            "sensor",
+            "sensor_ts ahead of received_ts (Line D clock drift)",
+            lag_hours < 0,
             severity="warn",
         )
 
-        replaced_line_c = sensor_machine.isin(replaced_line_c_machines)
-        cutover = pd.Timestamp("2026-03-15T12:00:00Z")
-        temperature = numeric["temperature"]
-
-        wrong_temperature_unit = (
-            replaced_line_c
-            & (sensor_ts < cutover)
-            & (temperature >= 80)
-        ) | (
-            replaced_line_c
-            & (sensor_ts >= cutover)
-            & (temperature < 80)
-        )
+        # Line C temperature unit shift (warn - Fahrenheit readings >= 80 converted in dbt)
         rule(
-            "S_LINE_C_TEMP_UNIT",
+            "sensor_temp_fahrenheit",
             "sensor",
-            "replaced Line C sensors use Celsius before cutover and Fahrenheit after",
-            wrong_temperature_unit,
+            "temperature >= 80 (Fahrenheit readings after Line C sensor swap)",
+            temp >= 80,
+            severity="warn",
         )
-
-    if not shift.empty:
-        shift_machine = column(shift, "machine_id")
+    if len(shift):
+        # Keys, allowed codes, and grain
         rule(
-            "H_MACHINE",
+            "shift_machine_id",
             "shift",
             "machine_id is present and in the machine master",
-            shift_machine.isna() | ~shift_machine.isin(known_machines),
+            shift["machine_id"].isna() | ~shift["machine_id"].isin(known_machines),
         )
-
-        shift_code = column(shift, "shift")
         rule(
-            "H_SHIFT",
+            "shift_code",
             "shift",
             "shift is A, B, or C",
-            ~shift_code.isin(["A", "B", "C"]),
+            ~shift["shift"].isin(["A", "B", "C"]),
         )
-
-        shift_date = pd.to_datetime(column(shift, "shift_date"), errors="coerce")
         rule(
-            "H_DATE",
+            "shift_date",
             "shift",
             "shift_date is a parseable date",
-            shift_date.isna(),
-        )
-
-        shift_key = pd.DataFrame({
-            "machine_id": shift_machine,
-            "shift_date": column(shift, "shift_date"),
-            "shift": shift_code,
-        })
-        duplicate_key = shift_key.duplicated(
-            subset=["machine_id", "shift_date", "shift"],
-            keep=False,
+            pd.to_datetime(shift["shift_date"], errors="coerce").isna(),
         )
         rule(
-            "H_DUPLICATE",
+            "shift_grain_unique",
             "shift",
-            "machine_id, shift_date, and shift uniquely identify a row",
-            duplicate_key,
+            "(machine_id, shift_date, shift) uniquely identifies a row",
+            shift.duplicated(subset=["machine_id", "shift_date", "shift"], keep=False),
         )
 
-        numeric = {}
-        for field in ("planned_minutes", "run_minutes", "parts_produced", "parts_rejected"):
-            numeric[field] = pd.to_numeric(column(shift, field), errors="coerce")
-            rule(
-                f"H_{field.upper()}",
-                "shift",
-                f"{field} is present, numeric, and non-negative",
-                numeric[field].isna() | (numeric[field] < 0),
-            )
+        # Numeric counts and minutes must be present and >= 0
+        planned = pd.to_numeric(shift["planned_minutes"], errors="coerce")
+        run_min = pd.to_numeric(shift["run_minutes"], errors="coerce")
+        produced = pd.to_numeric(shift["parts_produced"], errors="coerce")
+        rejected = pd.to_numeric(shift["parts_rejected"], errors="coerce")
 
-        downtime_text = column(shift, "downtime_minutes")
-        downtime = pd.to_numeric(downtime_text, errors="coerce")
-        downtime_present = downtime_text.notna() & downtime_text.astype("string").str.strip().ne("")
         rule(
-            "H_DOWNTIME",
+            "shift_planned_minutes",
             "shift",
-            "downtime_minutes is blank or a non-negative number",
-            (downtime_present & downtime.isna()) | (downtime < 0),
+            "planned_minutes is numeric and >= 0",
+            planned.isna() | (planned < 0),
+        )
+        rule(
+            "shift_run_minutes",
+            "shift",
+            "run_minutes is numeric and >= 0",
+            run_min.isna() | (run_min < 0),
+        )
+        rule(
+            "shift_parts_produced",
+            "shift",
+            "parts_produced is numeric and >= 0",
+            produced.isna() | (produced < 0),
+        )
+        rule(
+            "shift_parts_rejected",
+            "shift",
+            "parts_rejected is numeric and >= 0",
+            rejected.isna() | (rejected < 0),
         )
 
+        # downtime_minutes — blank is allowed (Known Issue #6), bad text or negative is an error
+        dt_text = shift["downtime_minutes"].astype("string").str.strip()
+        dt_present = shift["downtime_minutes"].notna() & dt_text.ne("")
+        dt_num = pd.to_numeric(shift["downtime_minutes"], errors="coerce")
+
         rule(
-            "H_REJECTS",
+            "shift_downtime_valid",
+            "shift",
+            "downtime_minutes is blank or numeric >= 0",
+            (dt_present & dt_num.isna()) | (dt_num < 0),
+        )
+        rule(
+            "shift_downtime_blank",
+            "shift",
+            "blank downtime_minutes (known issue #6 — do not coerce to 0)",
+            ~dt_present,
+            severity="warn",
+        )
+
+        # Cross-column arithmetic consistency
+        rule(
+            "shift_minutes_sum",
+            "shift",
+            "run_minutes + downtime_minutes == planned_minutes when downtime is present",
+            dt_present & dt_num.notna() & ((run_min + dt_num) != planned),
+        )
+        rule(
+            "shift_rejects_le_prod",
             "shift",
             "parts_rejected does not exceed parts_produced",
-            numeric["parts_rejected"] > numeric["parts_produced"],
+            rejected > produced,
         )
 
-        run_and_downtime = numeric["run_minutes"] + downtime
+        # Operator and downtime_reason
         rule(
-            "H_MINUTES",
-            "shift",
-            "run_minutes plus present downtime_minutes equals planned_minutes",
-            downtime.notna() & (run_and_downtime != numeric["planned_minutes"]),
-        )
-
-        operator_id = column(shift, "operator_id")
-        rule(
-            "H_OPERATOR",
+            "shift_operator_id",
             "shift",
             "operator_id is present",
-            operator_id.isna() | operator_id.astype("string").str.strip().eq(""),
+            shift["operator_id"].isna()
+            | (shift["operator_id"].astype(str).str.strip() == ""),
         )
-
-        downtime_reason = column(shift, "downtime_reason")
         rule(
-            "H_DOWNTIME_REASON",
+            "shift_downtime_reason",
             "shift",
             "downtime_reason uses an allowed value",
-            ~downtime_reason.isin(
+            ~shift["downtime_reason"].isin(
                 ["none", "planned_maintenance", "breakdown", "material_shortage"]
             ),
         )
 
-        repair_text = column(shift, "repair_order_raised_at")
-        repair_present = repair_text.notna() & repair_text.astype("string").str.strip().ne("")
-        repair_at = pd.to_datetime(repair_text, utc=True, errors="coerce")
+        # repair_order_raised_at — blank is allowed, but if present must be valid UTC
+        rep_text = shift["repair_order_raised_at"].astype("string").str.strip()
+        rep_present = shift["repair_order_raised_at"].notna() & rep_text.ne("")
         rule(
-            "H_REPAIR_TS",
+            "shift_repair_ts_utc",
             "shift",
-            "repair_order_raised_at is blank or a valid timestamp",
-            repair_present & repair_at.isna(),
+            "repair_order_raised_at is blank or a valid UTC timestamp",
+            rep_present & ~is_valid_utc(shift["repair_order_raised_at"]),
+        )
+
+    if len(tickets):
+        # Maintenance tickets contract rules
+        rule(
+            "ticket_id_unique",
+            "tickets",
+            "ticket_id is present and unique",
+            tickets["ticket_id"].isna()
+            | (tickets["ticket_id"].astype(str).str.strip() == "")
+            | tickets["ticket_id"].duplicated(keep=False),
+        )
+        rule(
+            "ticket_machine_id",
+            "tickets",
+            "machine_id is present and in the machine master",
+            tickets["machine_id"].isna() | ~tickets["machine_id"].isin(known_machines),
+        )
+        rule(
+            "ticket_type",
+            "tickets",
+            "ticket_type uses an allowed value",
+            ~tickets["ticket_type"].isin(
+                ["breakdown", "preventive", "sensor_replacement", "inspection"]
+            ),
+        )
+        rule(
+            "ticket_status",
+            "tickets",
+            "status is open, in_progress, or closed",
+            ~tickets["status"].isin(["open", "in_progress", "closed"]),
+        )
+        rule(
+            "ticket_reported_ts_utc",
+            "tickets",
+            "reported_at is valid UTC ISO-8601",
+            ~is_valid_utc(tickets["reported_at"]),
+        )
+        rule(
+            "ticket_updated_ts_utc",
+            "tickets",
+            "updated_at is valid UTC ISO-8601",
+            ~is_valid_utc(tickets["updated_at"]),
+        )
+        rule(
+            "ticket_update_order",
+            "tickets",
+            "updated_at >= reported_at",
+            pd.to_datetime(tickets["updated_at"], utc=True, errors="coerce")
+            < pd.to_datetime(tickets["reported_at"], utc=True, errors="coerce"),
+        )
+        rule(
+            "ticket_failure_ts_utc",
+            "tickets",
+            "breakdown tickets have a valid UTC failure_at",
+            (tickets["ticket_type"] == "breakdown")
+            & ~is_valid_utc(tickets["failure_at"]),
+        )
+        closed_text = tickets["closed_at"].astype("string").str.strip()
+        closed_present = tickets["closed_at"].notna() & closed_text.ne("")
+        rule(
+            "ticket_closed_ts_utc",
+            "tickets",
+            "closed_at is blank or valid UTC ISO-8601",
+            closed_present & ~is_valid_utc(tickets["closed_at"]),
+        )
+
+    if len(machines):
+        # Machine master contract rules
+        rule(
+            "machine_id_unique",
+            "machines",
+            "machine_id is present and unique",
+            machines["machine_id"].isna()
+            | (machines["machine_id"].astype(str).str.strip() == "")
+            | machines["machine_id"].duplicated(keep=False),
+        )
+        rule(
+            "machine_line",
+            "machines",
+            "line is A, B, C, or D",
+            ~machines["line"].isin(["A", "B", "C", "D"]),
+        )
+        rule(
+            "machine_type",
+            "machines",
+            "machine_type uses an allowed value",
+            ~machines["machine_type"].isin(
+                ["CNC-Lathe", "CNC-Mill", "Grinder", "Drill"]
+            ),
+        )
+        rule(
+            "machine_update_order",
+            "machines",
+            "updated_at >= created_at",
+            pd.to_datetime(machines["updated_at"], utc=True, errors="coerce")
+            < pd.to_datetime(machines["created_at"], utc=True, errors="coerce"),
         )
 
     return rules
@@ -369,40 +411,37 @@ def run_rules(
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--batch", help="folder with shift_logs/ and sensor_events/ to check before loading")
+    ap.add_argument(
+        "--batch",
+        help="folder with shift_logs/ and sensor_events/ to check before loading",
+    )
     args = ap.parse_args()
     con = connect(read_only=True)
-    machine_rows = con.execute(
-        "SELECT machine_id, line, temp_sensor_model FROM raw.machines"
-    ).fetchall()
-    known = {row[0] for row in machine_rows}
-    replaced_line_c_machines = {
-        machine_id
-        for machine_id, line, sensor_model in machine_rows
-        if line == "C" and sensor_model == "TX-200"
+    known = {
+        r[0] for r in con.execute("SELECT machine_id FROM raw.machines").fetchall()
     }
     if args.batch:
         shift, sensor = load_batch(Path(args.batch))
-        tickets = pd.DataFrame()
+        tickets, machines = pd.DataFrame(), pd.DataFrame()
         name = Path(args.batch).name
     else:
-        shift, sensor, tickets = load_raw(con)
+        shift, sensor, tickets, machines = load_raw(con)
         name = "sources"
     con.close()
 
-    rules = run_rules(
-        shift,
-        sensor,
-        tickets,
-        known,
-        replaced_line_c_machines,
-    )
+    rules = run_rules(shift, sensor, known, tickets, machines)
     passed = not any(r["status"] == "fail" for r in rules)
     REPORTS.mkdir(exist_ok=True)
-    (REPORTS / f"validation_{name}.json").write_text(json.dumps(
-        dict(dataset=name, checked_at=utcnow(), passed=passed, rules=rules), indent=2))
+    (REPORTS / f"validation_{name}.json").write_text(
+        json.dumps(
+            {"dataset": name, "checked_at": utcnow(), "passed": passed, "rules": rules},
+            indent=2,
+        )
+    )
     for r in rules:
-        print(f"  {r['status'].upper():5s} {r['id']:20s} {r['failing_rows']:>8,}  {r['description']}")
+        print(
+            f"  {r['status'].upper():5s} {r['id']:24s} {r['failing_rows']:>8,}  {r['description']}"
+        )
     print("PASSED" if passed else "FAILED", f"-> reports/validation_{name}.json")
     sys.exit(0 if passed else 1)
 
