@@ -1,10 +1,10 @@
 {
   "team": "44",
-  "checked_at": "2026-12-05T18:14:31Z",
+  "checked_at": "2026-12-15T18:43:24Z",
   "python": "3.12.16",
-  "platform": "darwin",
-  "passed": 5,
-  "failed": 7,
+  "platform": "linux",
+  "passed": 12,
+  "failed": 0,
   "skipped": 1,
   "checks": [
     {
@@ -35,7 +35,7 @@
       "id": "C5",
       "check": "Validation passes on your sources",
       "status": "pass",
-      "detail": "37 rules, 2 warnings, exit code 0"
+      "detail": "40 rules, 5 warnings, exit code 0"
     },
     {
       "id": "C6",
@@ -46,44 +46,44 @@
     {
       "id": "C7",
       "check": "Transformation tests pass",
-      "status": "fail",
-      "detail": "no dbt results yet - run `pipeline.py transform`"
+      "status": "pass",
+      "detail": "8 models, 30 tests; last build 2026-12-15T18:41"
     },
     {
       "id": "C8",
       "check": "Training set has the required columns",
-      "status": "fail",
-      "detail": "features.training_set not found - run `pipeline.py features`"
+      "status": "pass",
+      "detail": "6,988 rows, 26 columns, positive rate 14.2%"
     },
     {
       "id": "C9",
       "check": "No feature from the future",
-      "status": "fail",
-      "detail": "features.training_set not found - run `pipeline.py features`"
+      "status": "pass",
+      "detail": "every features_asof_ts is before the end of its snapshot day"
     },
     {
       "id": "C10",
       "check": "Labels match the recorded breakdowns",
-      "status": "fail",
-      "detail": "features.training_set not found - run `pipeline.py features`"
+      "status": "pass",
+      "detail": "100.0% of labels agree with a breakdown in [end of snapshot day, +7 days)"
     },
     {
       "id": "C11",
       "check": "Leakage screen (no single feature is too good)",
-      "status": "fail",
-      "detail": "features.training_set not found - run `pipeline.py features`"
+      "status": "pass",
+      "detail": "no numeric column predicts the label alone with AUC above 0.95"
     },
     {
       "id": "C12",
       "check": "At least 3 tracked runs with lineage tags",
-      "status": "fail",
-      "detail": "no runs in 'torqueworks-failure'"
+      "status": "pass",
+      "detail": "4 finished runs, 4 with git_commit, data_version and seed"
     },
     {
       "id": "C13",
       "check": "Champion model set by alias",
-      "status": "fail",
-      "detail": "MlflowException: Registered Model with name=torqueworks-failure-model not found"
+      "status": "pass",
+      "detail": "torqueworks-failure-model version 1 (run 265f81e5)"
     }
   ]
 }
