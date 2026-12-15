@@ -12,4 +12,57 @@ models:
               values: ["A", "B", "C", "D"]
       - name: machine_type
         tests: [not_null]
-  # TODO: add stg_maintenance_tickets, stg_shift_logs and stg_sensor_readings with their tests
+
+  - name: stg_maintenance_tickets
+    description: One row per maintenance ticket (latest version), typed UTC timestamps.
+    columns:
+      - name: ticket_id
+        tests: [unique, not_null]
+      - name: machine_id
+        tests:
+          - not_null
+          - relationships:
+              to: ref('stg_machines')
+              field: machine_id
+      - name: ticket_type
+        tests:
+          - accepted_values:
+              values: ["breakdown", "preventive", "sensor_replacement", "inspection"]
+      - name: status
+        tests:
+          - accepted_values:
+              values: ["open", "in_progress", "closed"]
+      - name: reported_at
+        tests: [not_null]
+
+  - name: stg_shift_logs
+    description: One row per machine, date and shift. Blank downtime_minutes stays NULL.
+    columns:
+      - name: shift_key
+        tests: [unique, not_null]
+      - name: shift
+        tests:
+          - accepted_values:
+              values: ["A", "B", "C"]
+      - name: machine_id
+        tests:
+          - relationships:
+              to: ref('stg_machines')
+              field: machine_id
+      - name: downtime_reason
+        tests:
+          - accepted_values:
+              values: ["none", "planned_maintenance", "breakdown", "material_shortage"]
+
+  - name: stg_sensor_readings
+    description: Deduplicated sensor readings, temperature normalised to Celsius.
+    columns:
+      - name: event_id
+        tests: [unique, not_null]
+      - name: machine_id
+        tests:
+          - relationships:
+              to: ref('stg_machines')
+              field: machine_id
+      - name: received_ts
+        tests: [not_null]

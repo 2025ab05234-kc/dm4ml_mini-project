@@ -338,6 +338,17 @@ def ingest_sensor_readings(con) -> None:
 
     print(f"sensor readings: {new_events} new events from {new_files} files")
 
+
+def ensure_api():
+    """Start the mock maintenance API in the background if nothing is listening yet (needed on CI)."""
+    try:
+        requests.get(f"{API_URL}/health", timeout=2)
+        return None   # already running, e.g. `python pipeline.py api` in another terminal
+    except requests.RequestException:
+        from generator.mockapi import serve_in_background
+        return serve_in_background(ROOT)
+
+    
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest TorqueWorks source data.")
     parser.add_argument(
@@ -350,6 +361,7 @@ def main() -> None:
 
     con = connect()
     ensure_schema(con)
+    api = ensure_api() if args.source in ("all", "tickets") else None
 
     if args.source == "tickets":
         ingest_tickets(con)
@@ -379,6 +391,9 @@ def main() -> None:
             count = con.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
             print(f"  {table:28s} {count:>9,} rows")
 
+    if api is not None:
+        api.shutdown()
+        api.server_close()
     con.close()
 
 

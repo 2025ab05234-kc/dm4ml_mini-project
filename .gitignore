@@ -11,3 +11,4 @@ logs/
 *.duckdb
 *.duckdb.wal
 .DS_Store
+transform/.user.yml

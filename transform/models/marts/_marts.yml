@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: dim_machine
+    columns:
+      - name: machine_id
+        tests: [unique, not_null]
+  - name: fct_breakdowns
+    columns:
+      - name: ticket_id
+        tests: [unique, not_null]
+      - name: failure_at
+        tests: [not_null]
+  - name: fct_shifts
+    columns:
+      - name: shift_key
+        tests: [unique, not_null]
+      - name: shift_end
+        tests: [not_null]
+  - name: fct_sensor_daily
+    columns:
+      - name: sensor_day_key
+        tests: [unique, not_null]
