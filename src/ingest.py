@@ -12,6 +12,7 @@ Run with:  python pipeline.py ingest
 from __future__ import annotations
 
 import argparse
+import json
 import sqlite3
 import time
 
@@ -220,7 +221,13 @@ def ingest_shift_logs(con) -> None:
         if path.suffix == ".csv":
             df = pd.read_csv(path, dtype=str)
         else:
-            df = pd.read_json(path, dtype=str, convert_dates=False)
+            # keep JSON null as NULL (pd.read_json(dtype=str) turns null into 'None'/'nan' and 17 into '17.0')
+            with open(path, encoding="utf-8") as fh:
+                records = json.load(fh)
+            df = pd.DataFrame(
+                [{k: (None if v is None else str(v)) for k, v in r.items()} for r in records],
+                dtype=object,
+            )
 
         df["_source_file"] = path.name
         df["_ingested_at"] = utcnow()

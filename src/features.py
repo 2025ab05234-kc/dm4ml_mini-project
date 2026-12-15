@@ -4,7 +4,8 @@ One row per machine per day. Snapshot is taken at the END of snapshot_date (snap
 label_fail_7d = 1 if a breakdown (failure_at) falls in [snapshot_ts, snapshot_ts + 7 days).
 
 Point-in-time rules used here:
-  * sensor features use readings by RECEIVED date <= snapshot_date (late arrivals only count once they arrived)
+  * sensor features use readings by KNOWN date <= snapshot_date (known_ts = received_ts, or the ingestion time
+    for the client inbox 3 redelivery, so redelivered readings only count from the day we actually had them)
   * shift features use only shifts whose shift_end < snapshot_ts
   * breakdown history uses tickets whose reported_at < snapshot_ts (a failure is known when it is reported)
   * repair_order_* columns from the shift logs are NOT used: they are filled in after the breakdown (leakage)
@@ -16,8 +17,10 @@ from src.common import TRAINING_SET, connect
 SQL = f"""
 CREATE SCHEMA IF NOT EXISTS features;
 CREATE OR REPLACE TABLE {TRAINING_SET} AS
-WITH last_day AS (        -- last snapshot whose full 7-day label window is inside the data
-    SELECT CAST(max(max_received_ts) AS DATE) - 7 AS d FROM marts.fct_sensor_daily
+WITH last_day AS (        -- last snapshot whose full 7-day label window is inside the regular data stream
+    SELECT CAST(max(received_ts) AS DATE) - 7 AS d
+    FROM staging.stg_sensor_readings
+    WHERE starts_with(source_file, 'events_')
 ),
 calendar AS (
     SELECT CAST(x AS DATE) AS snapshot_date
@@ -35,20 +38,20 @@ spine AS (
 ),
 sensor AS (
     SELECT s.machine_id, s.snapshot_date,
-           avg(d.vib_mean)  FILTER (WHERE d.received_date = s.snapshot_date) AS vib_mean_1d,
-           avg(d.vib_mean)                                                   AS vib_mean_7d,
-           max(d.vib_max)                                                    AS vib_max_7d,
-           avg(d.temp_mean) FILTER (WHERE d.received_date = s.snapshot_date) AS temp_mean_1d,
-           avg(d.temp_mean)                                                  AS temp_mean_7d,
-           max(d.temp_max)                                                   AS temp_max_7d,
-           avg(d.load_mean)                                                  AS load_mean_7d,
-           avg(d.rpm_mean)                                                   AS rpm_mean_7d,
-           sum(d.n_readings)                                                 AS n_readings_7d,
-           max(d.max_received_ts)                                            AS sensor_asof
+           avg(d.vib_mean)  FILTER (WHERE d.known_date = s.snapshot_date) AS vib_mean_1d,
+           avg(d.vib_mean)                                                AS vib_mean_7d,
+           max(d.vib_max)                                                 AS vib_max_7d,
+           avg(d.temp_mean) FILTER (WHERE d.known_date = s.snapshot_date) AS temp_mean_1d,
+           avg(d.temp_mean)                                               AS temp_mean_7d,
+           max(d.temp_max)                                                AS temp_max_7d,
+           avg(d.load_mean)                                               AS load_mean_7d,
+           avg(d.rpm_mean)                                                AS rpm_mean_7d,
+           sum(d.n_readings)                                              AS n_readings_7d,
+           max(d.max_known_ts)                                            AS sensor_asof
     FROM spine s
     JOIN marts.fct_sensor_daily d
       ON d.machine_id = s.machine_id
-     AND d.received_date BETWEEN s.snapshot_date - 6 AND s.snapshot_date
+     AND d.known_date BETWEEN s.snapshot_date - 6 AND s.snapshot_date
     GROUP BY s.machine_id, s.snapshot_date
 ),
 shifts AS (
