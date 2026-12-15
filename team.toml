@@ -5,6 +5,6 @@ inbox = 0          # raise to 1, 2, 3 when each client-inbox announcement is rel
 [members]          # one role per member; the same names go in the reports and the contribution sheet
 data_engineer = ""
 data_quality_engineer = "Kapil Chauhan"
-analytics_engineer = ""
+analytics_engineer = "Vibha Rao"
 dataops_engineer = "Kapil Chauhan"
-ml_engineer = ""
+ml_engineer = "Vibha Rao"
