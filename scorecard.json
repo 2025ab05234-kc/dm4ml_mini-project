@@ -1,6 +1,6 @@
 {
   "team": "44",
-  "checked_at": "2026-12-15T18:43:24Z",
+  "checked_at": "2026-12-15T19:48:06Z",
   "python": "3.12.16",
   "platform": "linux",
   "passed": 12,
@@ -11,13 +11,13 @@
       "id": "C1",
       "check": "Sources generated for this team",
       "status": "pass",
-      "detail": "team 44, data until 2026-06-30, inbox events 0"
+      "detail": "team 44, data until 2026-06-30, inbox events 3"
     },
     {
       "id": "C2",
       "check": "All four sources loaded",
       "status": "pass",
-      "detail": "raw.machines=44, raw.maintenance_tickets=769, raw.shift_logs=22,768, raw.sensor_readings=359,475"
+      "detail": "raw.machines=44, raw.maintenance_tickets=769, raw.shift_logs=22,768, raw.sensor_readings=360,919"
     },
     {
       "id": "C3",
@@ -47,7 +47,7 @@
       "id": "C7",
       "check": "Transformation tests pass",
       "status": "pass",
-      "detail": "8 models, 30 tests; last build 2026-12-15T18:41"
+      "detail": "8 models, 30 tests; last build 2026-12-15T19:47"
     },
     {
       "id": "C8",
